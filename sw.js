@@ -1,8 +1,8 @@
 // Hakee uusimman version netistä; ilman nettiä käyttää puhelimeen tallennettua.
-const CACHE = "makiralli-v2";
+const CACHE = "makiralli-v3";
 self.addEventListener("install", (e) => {
   self.skipWaiting();
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["./", "index.html"])));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["./", "index.html", "https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"])));
 });
 self.addEventListener("activate", (e) => {
   e.waitUntil(
