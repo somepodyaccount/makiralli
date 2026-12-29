@@ -28,6 +28,7 @@ textarea{width:100%;box-sizing:border-box;height:90px;background:#1a2032;color:#
 <h2>Ajoneuvo</h2><div class="grid" id="cars"></div>
 <button id="start">AJA</button>
 <details style="margin-top:16px"><summary>Tallennus (JSON)</summary>
+<p><button id="save">Vie tiedostona</button> <label style="display:block;margin-top:10px">Tuo tiedosto <input type="file" id="file"></label></p>
 <p><textarea id="json" aria-label="Tallennus"></textarea></p>
 <button id="copy">Kopioi</button> <button id="load">Lataa kentästä</button> <span id="msg"></span></details>
 </main>
@@ -123,6 +124,11 @@ function back(){persist();R=null;$("game").style.display="none";menu()}
 $("start").onclick=$("again").onclick=begin;$("menu").onclick=$("quit").onclick=back;
 $("copy").onclick=async()=>{try{await navigator.clipboard.writeText($("json").value);$("msg").textContent="Kopioitu"}catch(e){$("json").select();$("msg").textContent="Kopioi valittu teksti"}};
 $("load").onclick=()=>{try{S=clean(JSON.parse($("json").value));persist();menu();$("msg").textContent="Ladattu"}catch(e){$("msg").textContent="Virheellinen JSON"}};
+$("save").onclick=async()=>{const file=new File([JSON.stringify(S)],"tallennus.json",{type:"application/json"});
+if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file]})}catch(e){}return}
+const a=document.createElement("a");a.href=URL.createObjectURL(file);a.download=file.name;document.body.append(a);a.click();a.remove()};
+$("file").onchange=async e=>{const f=e.target.files[0];if(!f)return;
+try{const d=JSON.parse(await f.text());if(!d||!("coins" in d))throw 0;S=clean(d);persist();menu();$("msg").textContent="Ladattu"}catch(err){$("msg").textContent="Tämä ei ole pelin tallennus"}e.target.value=""};
 function boot(d){let saved=d.S;if(!saved)try{saved=JSON.parse(localStorage.getItem(KEY))}catch(e){}S=clean(saved);menu()}
 window.claude?.hot?.snapshot(()=>({S}));
 window.claude?.hot?.ready?window.claude.hot.ready(boot):boot(window.claude?.hot?.data??{});
