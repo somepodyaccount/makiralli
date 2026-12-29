@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="fi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Mäkiralli</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mäkiralli">
+<meta name="claude:search" content="Mäkiralli on yksinkertainen mäkiajopeli selaimessa. Aja viidellä kartalla viidellä ajoneuvolla, kerää kolikoita ja timantteja ja avaa lisää. Suomenkielinen 2D-ajopeli kosketusnapeilla.">
+<style>
+body{margin:0;background:#101420;color:#fff;font:16px system-ui,sans-serif;-webkit-user-select:none;user-select:none}
+main{max-width:640px;margin:0 auto;padding:12px}
+button{background:#2a3147;color:#fff;border:0;border-radius:10px;padding:10px;font:inherit;touch-action:manipulation}
+button.on{outline:3px solid #ffd23f}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
+h2{font-size:17px;margin:14px 0 8px}
+#start{background:#22a06b;width:100%;margin-top:14px;font-weight:bold;font-size:19px}
+#game{position:fixed;inset:0;background:#000;display:none;touch-action:none}
+canvas{width:100%;height:100%;display:block}
+.pedal{position:absolute;bottom:24px;width:110px;height:90px;font-weight:bold;opacity:.85;touch-action:none}
+#brake{left:16px}#gas{right:16px;background:#22a06b}
+#quit{position:absolute;right:10px;top:10px}
+#over{position:absolute;inset:0;display:none;background:#000b;text-align:center;padding-top:30vh}
+textarea{width:100%;box-sizing:border-box;height:90px;background:#1a2032;color:#fff;border-radius:8px;border:1px solid #444;-webkit-user-select:text;user-select:text}
+</style></head><body>
+<main>
+<h1 style="margin:4px 0">Mäkiralli</h1>
+<div id="bank"></div>
+<h2>Kartta</h2><div class="grid" id="maps"></div>
+<h2>Ajoneuvo</h2><div class="grid" id="cars"></div>
+<button id="start">AJA</button>
+<details style="margin-top:16px"><summary>Tallennus (JSON)</summary>
+<p><textarea id="json" aria-label="Tallennus"></textarea></p>
+<button id="copy">Kopioi</button> <button id="load">Lataa kentästä</button> <span id="msg"></span></details>
+</main>
+<div id="game"><canvas id="c"></canvas>
+<button class="pedal" id="brake">JARRU</button><button class="pedal" id="gas">KAASU</button>
+<button id="quit">✕</button>
+<div id="over"><h2 id="why"></h2><p id="sum"></p><button id="again">Uudestaan</button> <button id="menu">Valikkoon</button></div></div>
+<script>
+const MAPS=[
+{name:"Niitty",price:0,sky:"#8fd3ff",ground:"#4caf50",dirt:"#7a5230",g:1400,grip:1,amp:60,len:260,rough:.2},
+{name:"Aavikko",price:5,sky:"#ffd9a0",ground:"#e8b04b",dirt:"#b5782f",g:1400,grip:.85,amp:95,len:420,rough:.1},
+{name:"Lumivuori",price:10,sky:"#cfe4f5",ground:"#ffffff",dirt:"#8aa9c4",g:1400,grip:.75,amp:60,len:360,rough:.12},
+{name:"Kuu",price:15,sky:"#0b0d22",ground:"#bbbbc4",dirt:"#55555f",g:650,grip:.45,amp:90,len:440,rough:.15},
+{name:"Tulivuori",price:25,sky:"#3a1018",ground:"#ff6a2b",dirt:"#2b1a18",g:1500,grip:1,amp:70,len:300,rough:.22}];
+const CARS=[
+{name:"Mopo",price:0,color:"#e74c3c",base:44,r:12,power:620,max:430,fuel:30},
+{name:"Jeeppi",price:100,color:"#2e86de",base:64,r:16,power:720,max:480,fuel:40},
+{name:"Traktori",price:250,color:"#27ae60",base:70,r:22,power:900,max:340,fuel:60},
+{name:"Urheiluauto",price:500,color:"#f1c40f",base:80,r:13,power:850,max:700,fuel:35},
+{name:"Jättiauto",price:900,color:"#8e44ad",base:90,r:28,power:980,max:560,fuel:50}];
+const KEY="makiralli";
+const fresh=()=>({coins:0,diamonds:0,ownedCars:[true,false,false,false,false],unlockedMaps:[true,false,false,false,false],car:0,map:0});
+function clean(d){const s=fresh();if(!d||typeof d!="object")return s;
+for(const k of["coins","diamonds"])if(Number.isFinite(d[k]))s[k]=Math.max(0,Math.floor(d[k]));
+for(const k of["ownedCars","unlockedMaps"])if(Array.isArray(d[k]))s[k]=s[k].map((v,i)=>i==0||d[k][i]===true);
+if(s.ownedCars[d.car])s.car=d.car;if(s.unlockedMaps[d.map])s.map=d.map;return s}
+let S=fresh();
+const $=id=>document.getElementById(id);
+function persist(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+function menu(){
+$("bank").textContent=`🪙 ${S.coins}   💎 ${S.diamonds}`;
+for(const [el,list,own,sel,cur,icon] of[["maps",MAPS,"unlockedMaps","map","diamonds","💎"],["cars",CARS,"ownedCars","car","coins","🪙"]]){
+$(el).replaceChildren(...list.map((it,i)=>{const b=document.createElement("button");
+b.textContent=S[own][i]?it.name:`🔒 ${it.name} ${icon}${it.price}`;if(S[sel]==i)b.className="on";
+b.onclick=()=>{if(!S[own][i]){if(S[cur]<it.price){b.textContent="Ei riitä vielä";return}S[cur]-=it.price;S[own][i]=true}S[sel]=i;persist();menu()};return b}))}
+$("json").value=JSON.stringify(S)}
+const cv=$("c"),x=cv.getContext("2d");let R=null,gas=0,brake=0,W,H;
+function ground(px){const m=R.m,k=Math.min(1,Math.max(0,(px-250)/900))*(1+Math.min(px/20000,.6));
+return 300-k*m.amp*(Math.sin(px/m.len*2)*.7+Math.sin(px/m.len*4.7+1)*m.rough+Math.sin(px/m.len*.9+2)*.4)}
+function begin(){const m=MAPS[S.map],c=CARS[S.car];
+R={m,c,w:[{x:60,y:300-c.r},{x:60+c.base,y:300-c.r}],items:[],next:300,n:0,fuel:c.fuel,coins:0,gems:0,best:0,over:false,air:false};
+for(const p of R.w){p.px=p.x;p.py=p.y}
+$("over").style.display="none";$("game").style.display="block";size();gas=brake=0;
+let last=performance.now(),acc=0;const run=R;
+(function loop(t){if(R!==run)return;acc+=Math.min(.05,(t-last)/1000||0);last=t;
+while(acc>=1/120){if(!R.over)step(1/120);acc-=1/120}draw();requestAnimationFrame(loop)})(last)}
+function step(h){const{m,c,w}=R;
+if(R.fuel>0)R.fuel-=h*(gas?1.3:.7);
+let contact=0;const drive=(R.fuel>0?gas:0)*c.power-brake*c.power*.7;
+for(const p of w){const vx=(p.x-p.px)*.9995,vy=p.y-p.py;p.px=p.x;p.py=p.y;p.x+=vx;p.y+=vy+m.g*h*h}
+for(let n=0;n<3;n++){const[a,b]=w,dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)||1,f=(d-c.base)/d/2;
+a.x+=dx*f;a.y+=dy*f;b.x-=dx*f;b.y-=dy*f;
+for(const p of w){const s=(ground(p.x+2)-ground(p.x-2))/4,l=Math.hypot(1,s),nx=s/l,ny=-1/l,dist=(p.y-ground(p.x))*ny;
+if(dist<c.r){p.x+=nx*(c.r-dist);p.y+=ny*(c.r-dist);if(n==0){contact++;
+const tx=1/l,ty=s/l;let vx=p.x-p.px,vy=p.y-p.py,vn=vx*nx+vy*ny,vt=vx*tx+vy*ty;
+if(vn<0)vn=0;vt+=drive*m.grip*h*h;vt*=.999;const max=c.max*h;vt=Math.max(-max*.5,Math.min(max,vt));
+p.px=p.x-(tx*vt+nx*vn);p.py=p.y-(ty*vt+ny*vn)}}}}
+const[a,b]=w;
+if(!contact&&(gas||brake)){const t=(brake-gas)*1.6*h*h*c.base,ang=Math.atan2(b.y-a.y,b.x-a.x),ox=-Math.sin(ang)*t,oy=Math.cos(ang)*t;a.x-=ox;a.y-=oy;b.x+=ox;b.y+=oy}
+const cx=(a.x+b.x)/2,cy=(a.y+b.y)/2,ang=Math.atan2(b.y-a.y,b.x-a.x),hx=cx+Math.sin(ang)*(c.r+30),hy=cy-Math.cos(ang)*(c.r+30);
+while(R.next<cx+1200){R.n++;const n=R.n,type=n%40==0?"fuel":n%11==0?"gem":"coin";
+R.items.push({x:R.next,y:ground(R.next)-(type=="gem"?75:42),type});R.next+=type=="fuel"?90:70}
+for(const it of R.items)if(!it.got&&Math.min(Math.hypot(it.x-cx,it.y-cy),Math.hypot(it.x-hx,it.y-hy))<c.base/2+18){it.got=true;
+if(it.type=="coin"){S.coins+=5;R.coins+=5}else if(it.type=="gem"){S.diamonds++;R.gems++}else R.fuel=c.fuel}
+R.items=R.items.filter(it=>!it.got&&it.x>cx-800);
+R.best=Math.max(R.best,(cx-60)/20);
+R.still=Math.abs(a.x-a.px)<.05?(R.still||0)+h:0;
+if(hy+8>ground(hx))end("Kolari!");else if(R.fuel<=0&&R.still>1)end("Bensa loppui!")}
+function end(why){R.over=true;persist();$("why").textContent=why;$("sum").textContent=`${Math.floor(R.best)} m · 🪙 ${R.coins} · 💎 ${R.gems}`;$("over").style.display="block"}
+function size(){const d=devicePixelRatio||1;W=innerWidth;H=innerHeight;cv.width=W*d;cv.height=H*d;x.setTransform(d,0,0,d,0,0)}
+function circ(px,py,r,col){x.fillStyle=col;x.beginPath();x.arc(px,py,r,0,7);x.fill()}
+function draw(){const{m,c,w}=R,[a,b]=w,k=Math.min(1,W/640+.15),cx=(a.x+b.x)/2,cy=(a.y+b.y)/2,ang=Math.atan2(b.y-a.y,b.x-a.x);
+x.fillStyle=m.sky;x.fillRect(0,0,W,H);x.save();x.translate(W*.3,H*.55);x.scale(k,k);x.translate(-cx,-cy);
+const l=cx-W*.3/k-20,r=cx+W*.7/k+20;x.beginPath();x.moveTo(l,cy+H/k);for(let px=l;px<=r+8;px+=8)x.lineTo(px,ground(px));x.lineTo(r,cy+H/k);
+x.fillStyle=m.dirt;x.fill();x.beginPath();for(let px=l;px<=r+8;px+=8)x.lineTo(px,ground(px));x.strokeStyle=m.ground;x.lineWidth=12;x.stroke();
+x.textAlign="center";x.textBaseline="middle";x.font="24px system-ui";
+for(const it of R.items)x.fillText({coin:"🪙",gem:"💎",fuel:"⛽"}[it.type],it.x,it.y);
+x.save();x.translate(cx,cy);x.rotate(ang);const B=c.base,y=-c.r;x.fillStyle=c.color;
+x.fillRect(-B/2-8,y-10,B+16,16);
+if(c.name=="Traktori")x.fillRect(-B/2,y-34,30,26);else if(c.name!="Mopo")x.fillRect(-B/4,y-24,B/2,16);
+circ(0,-c.r-30,8,"#ffcc99");x.restore();
+for(const p of w){circ(p.x,p.y,c.r,"#1b1b1b");circ(p.x,p.y,c.r*.45,"#ccc");x.strokeStyle="#555";x.lineWidth=2;const t=p.x/c.r;x.beginPath();x.moveTo(p.x,p.y);x.lineTo(p.x+Math.cos(t)*c.r*.8,p.y+Math.sin(t)*c.r*.8);x.stroke()}
+x.restore();
+x.fillStyle="#000a";x.fillRect(8,8,210,62);x.fillStyle="#fff";x.textAlign="left";x.font="15px system-ui";
+x.fillText(`${Math.floor(R.best)} m   🪙 ${S.coins}  💎 ${S.diamonds}`,16,26);x.fillText("⛽",16,52);
+x.fillStyle="#444";x.fillRect(42,46,160,12);x.fillStyle=R.fuel/c.fuel<.25?"#e74c3c":"#2ecc71";x.fillRect(42,46,160*Math.max(0,R.fuel/c.fuel),12)}
+function hold(id,set){const b=$(id);b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);set(1)};b.onpointerup=b.onpointercancel=b.onlostpointercapture=()=>set(0)}
+hold("gas",v=>gas=v);hold("brake",v=>brake=v);
+onkeydown=onkeyup=e=>{const v=e.type=="keydown"?1:0;if(e.key=="ArrowRight")gas=v;if(e.key=="ArrowLeft")brake=v};
+oncontextmenu=e=>{if(R)e.preventDefault()};
+onresize=()=>{if(R)size()};
+function back(){persist();R=null;$("game").style.display="none";menu()}
+$("start").onclick=$("again").onclick=begin;$("menu").onclick=$("quit").onclick=back;
+$("copy").onclick=async()=>{try{await navigator.clipboard.writeText($("json").value);$("msg").textContent="Kopioitu"}catch(e){$("json").select();$("msg").textContent="Kopioi valittu teksti"}};
+$("load").onclick=()=>{try{S=clean(JSON.parse($("json").value));persist();menu();$("msg").textContent="Ladattu"}catch(e){$("msg").textContent="Virheellinen JSON"}};
+function boot(d){let saved=d.S;if(!saved)try{saved=JSON.parse(localStorage.getItem(KEY))}catch(e){}S=clean(saved);menu()}
+window.claude?.hot?.snapshot(()=>({S}));
+window.claude?.hot?.ready?window.claude.hot.ready(boot):boot(window.claude?.hot?.data??{});
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");
+</script></body></html>
